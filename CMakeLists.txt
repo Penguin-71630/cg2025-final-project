@@ -34,10 +34,9 @@ file(GLOB IMGUI_SOURCES
   ${CMAKE_SOURCE_DIR}/extern/imgui/*.cpp
 )
 
-# GLAD (OpenGL loader)
-file(GLOB GLAD_SOURCES
-  ${CMAKE_SOURCE_DIR}/extern/glad/src/glad.c
-)
+# GLAD
+set(GLAD_DIR ${CMAKE_SOURCE_DIR}/extern/glad)
+set(GLAD_SOURCE ${GLAD_DIR}/src/glad.c)
 
 # Shape data
 file(GLOB_RECURSE SHAPE_DATA_SOURCES
@@ -51,9 +50,9 @@ file(GLOB_RECURSE SHAPE_DATA_SOURCES
 add_executable(final-project
   src/main.cpp
   src/sdf.cpp
-  ${GLAD_SOURCES}
   ${IMGUI_SOURCES}
   ${SHAPE_DATA_SOURCES}
+  ${GLAD_SOURCE}
 )
 
 
@@ -67,6 +66,7 @@ target_include_directories(final-project PRIVATE
   ${CMAKE_SOURCE_DIR}/extern/glm
   ${CMAKE_SOURCE_DIR}/extern/glad/include
   ${CMAKE_SOURCE_DIR}/extern/imgui
+  ${CMAKE_SOURCE_DIR}/extern/glad/include
 )
 
 

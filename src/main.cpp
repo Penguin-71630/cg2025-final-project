@@ -1,112 +1,269 @@
+#include <glad/glad.h>
 #include <GLFW/glfw3.h>
-#include <cstdint>
-#include <vector>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+
+#include "imgui.h"
+#include "imgui_impl_glfw.h"
+#include "imgui_impl_opengl3.h"
+
 #include <iostream>
-#include <cmath>
+#include <vector>
+#include <string>
 
-#include "sdf.h"
+#include "../include/flagMessage.hpp"
+#include "../include/MathConstant.hpp"
+#include "../include/shape_data/shapes_3d/Sphere.hpp"
+#include "../include/shape_data/shapes_3d/Cube.hpp"
 
-static Vec2 map_to_plane(int x, int y, int w, int h, double span) {
-    double u = (x + 0.5) / w;
-    double v = (y + 0.5) / h;
-    double px = (u * 2.0 - 1.0) * span;
-    double py = (v * 2.0 - 1.0) * span;
-    return {px, py};
+
+#include <fstream>
+#include <sstream>
+
+
+
+/* CONSTANT */
+const unsigned int SCR_WIDTH = 1280;
+const unsigned int SCR_HEIGHT = 720;
+const int NUM_POINTS = 5000;  // number of particles
+
+
+/* SHADER */
+std::string loadShaderSource(const std::string filename) {
+    std::ifstream file(filename);
+    std::stringstream buf;
+    std::string ret = "";
+    if (file.is_open()) {
+        buf << file.rdbuf();
+        ret = buf.str();
+        file.close();
+    } else {
+        Msg::showFlag(Msg::FlagType::ERROR, "Couldn't open shader file", filename);
+    }
+    return ret;
 }
 
-static void framebuffer_size_callback(GLFWwindow*, int w, int h) {
-    glViewport(0, 0, w, h);
+unsigned int createShaderProgram() {
+    // vertex shader
+    std::string _vertexShaderSource = loadShaderSource("shaders/morph.vert");
+    const char*  vertexShaderSource = _vertexShaderSource.c_str();
+
+    unsigned int vertexShader = glCreateShader(GL_VERTEX_SHADER);
+    glShaderSource(vertexShader, 1, &vertexShaderSource, NULL);
+    glCompileShader(vertexShader);
+
+    // fragment shader
+    std::string _fragmentShaderSource = loadShaderSource("shaders/morph.frag");
+    const char*  fragmentShaderSource = _fragmentShaderSource.c_str();
+    
+    unsigned int fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
+    glShaderSource(fragmentShader, 1, &fragmentShaderSource, NULL);
+    glCompileShader(fragmentShader);
+
+    // Link
+    unsigned int shaderProgram = glCreateProgram();
+    glAttachShader(shaderProgram, vertexShader);
+    glAttachShader(shaderProgram, fragmentShader);
+    glLinkProgram(shaderProgram);
+
+    glDeleteShader(vertexShader);
+    glDeleteShader(fragmentShader);
+    return shaderProgram;
 }
+
+/* CALLBACK */
+void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
+    glViewport(0, 0, width, height);
+}
+
 
 int main() {
-    if (!glfwInit()) {
-        std::cerr << "glfwInit failed\n";
-        return 1;
-    }
-
-    // 用最保守的方式：不要求 core profile / 不用 shader / 不用 loader
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
-
-    GLFWwindow* window = glfwCreateWindow(800, 800, "SDF Morph (CPU -> GL Texture)", nullptr, nullptr);
-    if (!window) {
-        std::cerr << "glfwCreateWindow failed\n";
+    /* GLFW */
+    glfwInit();
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+     
+    GLFWwindow* window = glfwCreateWindow(SCR_WIDTH, SCR_HEIGHT, "3D Morphing", NULL, NULL);
+    if (window == NULL) {
+        Msg::showFlag(Msg::FlagType::ERROR, "Failed to create GLFW window");
         glfwTerminate();
-        return 1;
+        return -1;
     }
     glfwMakeContextCurrent(window);
-    glfwSwapInterval(1);
     glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
 
-    // 影像大小（CPU 算這個解析度，再上傳）
-    const int W = 512, H = 512;
-    std::vector<uint8_t> pixels((size_t)W * H * 3);
 
-    // 建一張 texture
-    GLuint tex = 0;
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, W, H, 0, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+    /* GLAD */
+    if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
+        Msg::showFlag(Msg::FlagType::ERROR, "Failed to initialize GLAD");
+        return -1;
+    }
 
-    glEnable(GL_TEXTURE_2D);
+    
+    /* ImGui */
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO(); (void)io;
+    ImGui::StyleColorsDark();
+    ImGui_ImplGlfw_InitForOpenGL(window, true);
+    ImGui_ImplOpenGL3_Init("#version 330");
 
-    // SDF 參數
-    const double circle_r = 0.6;
-    const double square_s = 0.6;
-    const double span = 1.2;
+    /* =================================================================== */
 
-    while (!glfwWindowShouldClose(window)) {
+    // data generation
+    Sphere sphere("MySphere", 1.0f);
+    Cube cube("Mycube", 1.5f);
+
+    std::vector<glm::vec3> pointsA = sphere.getPoints(NUM_POINTS);
+    std::vector<glm::vec3> pointsB = cube.getPoints(NUM_POINTS);
+
+
+    // OpenGL buffers setup
+    unsigned int VBO[2], VAO;
+    glGenVertexArrays(1, &VAO);
+    glGenBuffers(2, VBO);
+
+    glBindVertexArray(VAO);
+
+    // VBO[0]: Shape A (Sphere) -> Attribute 0
+    glBindBuffer(GL_ARRAY_BUFFER, VBO[0]);
+    glBufferData(GL_ARRAY_BUFFER, pointsA.size() * sizeof(glm::vec3), pointsA.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), (void*)0);
+    glEnableVertexAttribArray(0);
+
+    // VBO[1]: Shape B (Cube) -> Attribute 1
+    glBindBuffer(GL_ARRAY_BUFFER, VBO[1]);
+    glBufferData(GL_ARRAY_BUFFER, pointsB.size() * sizeof(glm::vec3), pointsB.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), (void*)0);
+    glEnableVertexAttribArray(1);
+
+
+    // shader setup
+    unsigned int shaderProgram = createShaderProgram();
+    glUseProgram(shaderProgram);
+
+    // render settings
+    glEnable(GL_DEPTH_TEST);
+    glPointSize(3.0f);
+
+
+
+    // Animation states
+    float morphT = 0.0f;
+    bool isPlaying = false;
+    float animationSpeed = 0.5f;
+
+    float lastFrame = 0.0f;
+
+    while (!(glfwWindowShouldClose(window))) {
+        float currentFrame = static_cast<float>(glfwGetTime());
+        float deltaTime = currentFrame - lastFrame;
+        lastFrame = currentFrame;
+
+        // input
         glfwPollEvents();
 
-        // t 循環 0..1
-        double time = glfwGetTime();
-        double t = std::fmod(time, 2.0) / 2.0; // 2 秒一輪
-        double f = ease(t);
-
-        // CPU 算像素
-        for (int y = 0; y < H; ++y) {
-            for (int x = 0; x < W; ++x) {
-                Vec2 p = map_to_plane(x, y, W, H, span);
-                double a = sdf_square(p, square_s);
-                double b = sdf_circle(p, circle_r);
-                double s = lerp(a, b, f);
-
-                uint8_t c = (s < 0.0) ? 255 : 0;
-                size_t i = (size_t)(y * W + x) * 3;
-                pixels[i+0] = c;
-                pixels[i+1] = c;
-                pixels[i+2] = c;
+        // animation
+        if (isPlaying) {
+            morphT += animationSpeed * deltaTime;
+            if (morphT >= 1.0f) {
+                morphT = 1.0f;
+                isPlaying = false;
             }
         }
 
-        // 上傳 texture
-        glBindTexture(GL_TEXTURE_2D, tex);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+        // background
+        glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        // 畫滿版 quad
-        glClear(GL_COLOR_BUFFER_BIT);
+        // --- ImGui render start ---
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui_ImplGlfw_NewFrame();
+        ImGui::NewFrame();
 
-        glMatrixMode(GL_PROJECTION);
-        glLoadIdentity();
-        glOrtho(-1, 1, -1, 1, -1, 1);
+        ImGui::Begin("Morphing Controls");
+        ImGui::Text("Number of vertices: %d", NUM_POINTS);
+        ImGui::Text("FPS: %.1f", io.Framerate);
+        ImGui::Separator();
 
-        glMatrixMode(GL_MODELVIEW);
-        glLoadIdentity();
+        // [Play Button Logic]
+        if (ImGui::Button("Play Animation")) {
+            morphT = 0.0f;
+            isPlaying = true;
+        }
 
-        glBegin(GL_QUADS);
-            glTexCoord2f(0.f, 0.f); glVertex2f(-1.f, -1.f);
-            glTexCoord2f(1.f, 0.f); glVertex2f( 1.f, -1.f);
-            glTexCoord2f(1.f, 1.f); glVertex2f( 1.f,  1.f);
-            glTexCoord2f(0.f, 1.f); glVertex2f(-1.f,  1.f);
-        glEnd();
+        ImGui::SameLine();
+        ImGui::Checkbox("Auto Rotate", &isPlaying);
+
+        ImGui::SliderFloat("Speed", &animationSpeed, 0.1f, 2.0f);
+        ImGui::Separator();
+
+        // [Slider Logic]
+        ImGui::Text("Morph Progress");
+        if (isPlaying) {
+            ImGui::BeginDisabled();
+        }
+        ImGui::SliderFloat("t", &morphT, 0.0f, 1.0f);
+        if (isPlaying) {
+            ImGui::EndDisabled();
+        }
+
+        ImGui::End();
+
+
+        // --- Draw Scene
+        glUseProgram(shaderProgram);
+
+        // Matrices
+        glm::mat4 model = glm::mat4(1.0f);
+        model = glm::rotate(model, (float)glfwGetTime() * 0.2f, glm::vec3(0.5f, 1.0f, 0.0f));
+        glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 0.0f, 5.0f),
+                                     glm::vec3(0.0f, 0.0f, 0.0f),
+                                     glm::vec3(0.0f, 1.0f, 0.0f));
+        glm::mat4 projection = glm::perspective(glm::radians(45.0f), (float)SCR_WIDTH / (float)SCR_HEIGHT, 0.1f, 100.f);
+
+        // Update Uniforms
+        unsigned int modelLoc = glGetUniformLocation(shaderProgram, "model");
+        unsigned int viewLoc  = glGetUniformLocation(shaderProgram, "view");
+        unsigned int projLoc  = glGetUniformLocation(shaderProgram, "projection");
+        unsigned int tLoc     = glGetUniformLocation(shaderProgram, "t");
+
+        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
+        glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(view));
+        glUniformMatrix4fv(projLoc, 1, GL_FALSE, glm::value_ptr(projection));
+        glUniform1f(tLoc, morphT); // 傳入當前的 t
+
+
+        // Draw Points
+        glBindVertexArray(VAO);
+        glDrawArrays(GL_POINTS, 0, NUM_POINTS);
+
+        // --- ImGui Render End ---
+        ImGui::Render();
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
         glfwSwapBuffers(window);
     }
 
-    glDeleteTextures(1, &tex);
-    glfwDestroyWindow(window);
+
+
+
+
+
+    /* =================================================================== */
+
+    /* clean up */
+    glDeleteVertexArrays(1, &VAO);
+    glDeleteBuffers(2, VBO);
+    glDeleteProgram(shaderProgram);
+
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplGlfw_Shutdown();
+    ImGui::DestroyContext();
+
     glfwTerminate();
     return 0;
 }
+
