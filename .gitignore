@@ -1,6 +1,8 @@
 .DS_Store
 report.txt
 .macos-build-notes.md
+.cache
+
 
 # Prerequisites
 *.d

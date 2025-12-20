@@ -10,20 +10,13 @@
 
 ## Build instruction
 
-### CMake
 
-Build in release mode
+Build and run
 ```bash=
-cmake -S . -B build -D CMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --parallel 8
-cd bin
-./final-project
+make
 ```
 
-Build in debug mode
+Build only
 ```bash=
-cmake -S . -B build -D CMAKE_BUILD_TYPE=Debug
-cmake --build build --config Debug --parallel 8
-cd bin
-./final-project
+make build
 ```
