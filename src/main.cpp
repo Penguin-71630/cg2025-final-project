@@ -26,7 +26,10 @@
 /* CONSTANT */
 const unsigned int SCR_WIDTH = 1280;
 const unsigned int SCR_HEIGHT = 720;
-const int NUM_POINTS = 5000;  // number of particles
+const int NUM_POINTS = 20000;  // number of particles
+
+const std::string VERTEX_PATH = "shaders/morph_explode.vert";
+const std::string FRAGMENT_PATH = "shaders/morph.frag";
 
 
 /* SHADER */
@@ -44,9 +47,9 @@ std::string loadShaderSource(const std::string filename) {
     return ret;
 }
 
-unsigned int createShaderProgram() {
+unsigned int createShaderProgram(const std::string vertexPath, const std::string fragmentPath) {
     // vertex shader
-    std::string _vertexShaderSource = loadShaderSource("shaders/morph.vert");
+    std::string _vertexShaderSource = loadShaderSource(vertexPath);
     const char*  vertexShaderSource = _vertexShaderSource.c_str();
 
     unsigned int vertexShader = glCreateShader(GL_VERTEX_SHADER);
@@ -54,7 +57,7 @@ unsigned int createShaderProgram() {
     glCompileShader(vertexShader);
 
     // fragment shader
-    std::string _fragmentShaderSource = loadShaderSource("shaders/morph.frag");
+    std::string _fragmentShaderSource = loadShaderSource(fragmentPath);
     const char*  fragmentShaderSource = _fragmentShaderSource.c_str();
     
     unsigned int fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
@@ -141,7 +144,7 @@ int main() {
 
 
     // shader setup
-    unsigned int shaderProgram = createShaderProgram();
+    unsigned int shaderProgram = createShaderProgram(VERTEX_PATH, FRAGMENT_PATH);
     glUseProgram(shaderProgram);
 
     // render settings
@@ -194,9 +197,6 @@ int main() {
             isPlaying = true;
         }
 
-        ImGui::SameLine();
-        ImGui::Checkbox("Auto Rotate", &isPlaying);
-
         ImGui::SliderFloat("Speed", &animationSpeed, 0.1f, 2.0f);
         ImGui::Separator();
 
@@ -246,10 +246,6 @@ int main() {
 
         glfwSwapBuffers(window);
     }
-
-
-
-
 
 
     /* =================================================================== */
