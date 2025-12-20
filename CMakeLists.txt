@@ -35,7 +35,7 @@ file(GLOB IMGUI_SOURCES
 )
 
 # GLAD (OpenGL loader)
-file(GLAD_SOURCES
+file(GLOB GLAD_SOURCES
   ${CMAKE_SOURCE_DIR}/extern/glad/src/glad.c
 )
 
