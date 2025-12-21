@@ -40,7 +40,7 @@ set(GLAD_SOURCE ${GLAD_DIR}/src/glad.c)
 
 # Shape data
 file(GLOB_RECURSE SHAPE_DATA_SOURCES
-  ${CMAKE_SOURCE_DIR}/include/shape_data/*.cpp
+  ${CMAKE_SOURCE_DIR}/include/*.cpp
 )
 
 ######################################
@@ -49,7 +49,6 @@ file(GLOB_RECURSE SHAPE_DATA_SOURCES
 
 add_executable(final-project
   src/main.cpp
-  src/sdf.cpp
   ${IMGUI_SOURCES}
   ${SHAPE_DATA_SOURCES}
   ${GLAD_SOURCE}

@@ -19,6 +19,7 @@
 #include "../include/MathConstant.hpp"
 #include "../include/Sphere.hpp"
 #include "../include/Cube.hpp"
+#include "imgui_internal.h"
 
 
 #include <fstream>
@@ -31,17 +32,30 @@ namespace MC = MathConstants;
 /* CONSTANT */
 const unsigned int SCR_WIDTH = 1280;
 const unsigned int SCR_HEIGHT = 720;
-const int GEN_POINTS = 5000;  // number of particles
+const int GEN_POINTS = 50000;  // number of particles
 int NUM_POINTS;
 
 const glm::vec3 MIN_BOUND(-3.0f);
 const glm::vec3 MAX_BOUND(3.0f);
 
-const std::string VERTEX_PATH = "shaders/morph_explode.vert";
-const std::string FRAGMENT_PATH = "shaders/morph.frag";
 
 
 /* SHADER */
+const std::string FRAGMENT_PATH = "shaders/morph.frag";
+const char* SHADER_NAMES[] = {
+    "Linear",
+    "Smooth",
+    "Smoke",
+    "Explode"
+};
+const std::vector<std::string> SHADER_PATHS = { 
+    "shaders/morph_linear.vert", 
+    "shaders/morph_smooth.vert",
+    "shaders/morph_smoke.vert", 
+    "shaders/morph_explode.vert" 
+};
+const int NUM_SHADERS = (int)SHADER_PATHS.size();
+
 std::string loadShaderSource(const std::string filename) {
     std::ifstream file(filename);
     std::stringstream buf;
@@ -74,20 +88,24 @@ unsigned int createShaderProgram(const std::string vertexPath, const std::string
     glCompileShader(fragmentShader);
 
     // Link
-    unsigned int shaderProgram = glCreateProgram();
-    glAttachShader(shaderProgram, vertexShader);
-    glAttachShader(shaderProgram, fragmentShader);
-    glLinkProgram(shaderProgram);
+    unsigned int activeShader = glCreateProgram();
+    glAttachShader(activeShader, vertexShader);
+    glAttachShader(activeShader, fragmentShader);
+    glLinkProgram(activeShader);
 
     glDeleteShader(vertexShader);
     glDeleteShader(fragmentShader);
-    return shaderProgram;
+    return activeShader;
 }
+
+
 
 /* CALLBACK */
 void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
     glViewport(0, 0, width, height);
 }
+
+
 
 /* POINTS LOADER */
 void loadPoints(std::vector<glm::vec3>& points, const std::string filename) {
@@ -126,6 +144,7 @@ std::vector<glm::vec3> toVec3(const std::vector<Triangle>& tris) {
     }
     return raw;
 }
+
 
 
 /* MORTON CODE */
@@ -194,59 +213,6 @@ int main() {
 
     NUM_POINTS = (int)pointsA.size();
 
-    // decide the points order
-    auto rnd = [&]() {
-        static std::mt19937 rng(std::chrono::steady_clock::now().time_since_epoch().count());
-        std::shuffle(pointsA.begin(), pointsA.end(), rng);
-        std::shuffle(pointsB.begin(), pointsB.end(), rng);
-    };
-
-    auto sortBySpatial = [&]() {
-        auto sortRule = [&](const glm::vec3& a, const glm::vec3& b) {
-            return (abs(a.x - b.x) > MC::EPSILON ? a.x < b.x : 
-                        abs(a.y - b.y) > MC::EPSILON ? a.y < b.y : a.z < b.z);
-        };
-        std::sort(pointsA.begin(), pointsA.end(), sortRule);
-        std::sort(pointsB.begin(), pointsB.end(), sortRule);
-    };
-
-    auto sortByMortonCode = [&]() {
-        auto sortRule = [&](const glm::vec3& a, const glm::vec3& b) {
-            return getMorton3D(a.x, a.y, a.z) < getMorton3D(b.x, b.y, b.z);
-        };
-        std::sort(pointsA.begin(), pointsA.end(), sortRule);
-        std::sort(pointsB.begin(), pointsB.end(), sortRule);
-    };
-
-
-    //rnd();
-    sortBySpatial();
-    //sortByMortonCode();
-
-
-    /*
-    std::vector<glm::vec3> pointsA;
-    std::vector<glm::vec3> pointsB;
-
-    loadPoints(pointsA, "src/tests/mesh_A.txt");
-    loadPoints(pointsB, "src/tests/mesh_G.txt");
-
-    NUM_POINTS = (int)pointsA.size();
-
-    std::vector<Triangle> trisA = toTriangles(pointsA);
-    std::vector<Triangle> trisB = toTriangles(pointsB);
-
-    auto triSort = [](const Triangle& a, const Triangle& b) {
-        if (abs(a.centerY - b.centerY) < MC::EPSILON) return a.p1.x < b.p1.x;
-        return a.centerY < b.centerY;
-    };
-
-    std::sort(trisA.begin(), trisA.end(), triSort);
-    std::sort(trisB.begin(), trisB.end(), triSort);
-
-    pointsA = toVec3(trisA);
-    pointsB = toVec3(trisB);
-    */
 
 
     // OpenGL buffers setup
@@ -268,10 +234,60 @@ int main() {
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), (void*)0);
     glEnableVertexAttribArray(1);
 
+    auto updateGPUData = [&]() {
+        glBindBuffer(GL_ARRAY_BUFFER, VBO[0]);
+        glBufferData(GL_ARRAY_BUFFER, pointsA.size() * sizeof(glm::vec3), pointsA.data(), GL_STATIC_DRAW);
+        
+        glBindBuffer(GL_ARRAY_BUFFER, VBO[1]);
+        glBufferData(GL_ARRAY_BUFFER, pointsB.size() * sizeof(glm::vec3), pointsB.data(), GL_STATIC_DRAW);
+    };
+
+
+
+    // decide the points order
+    auto rnd = [&]() {
+        static std::random_device rd;
+        static std::mt19937 rng(rd());
+        std::shuffle(pointsA.begin(), pointsA.end(), rng);
+        std::shuffle(pointsB.begin(), pointsB.end(), rng);
+    };
+
+    auto sortBySpatial = [&]() {
+        auto sortRule = [&](const glm::vec3& a, const glm::vec3& b) {
+            return (abs(a.x - b.x) > MC::EPSILON ? a.x < b.x : 
+                        abs(a.y - b.y) > MC::EPSILON ? a.y < b.y : a.z < b.z);
+        };
+        std::sort(pointsA.begin(), pointsA.end(), sortRule);
+        std::sort(pointsB.begin(), pointsB.end(), sortRule);
+    };
+
+    auto sortByMortonCode = [&]() {
+        auto sortRule = [&](const glm::vec3& a, const glm::vec3& b) {
+            return getMorton3D(a.x, a.y, a.z) < getMorton3D(b.x, b.y, b.z);
+        };
+        std::sort(pointsA.begin(), pointsA.end(), sortRule);
+        std::sort(pointsB.begin(), pointsB.end(), sortRule);
+    };
+
+    const char* SORT_NAMES[] = {
+        "Random",
+        "Spatial (Axis)",
+        "Morton Code"
+    };
+    int currentSortIndex = 0;
+
+
+    // Init
+    rnd();
+    updateGPUData();
+
 
     // shader setup
-    unsigned int shaderProgram = createShaderProgram(VERTEX_PATH, FRAGMENT_PATH);
-    glUseProgram(shaderProgram);
+    std::vector<unsigned int> shaderPrograms(NUM_SHADERS);
+    for (int i = 0; i < NUM_SHADERS; i++) {
+        shaderPrograms[i] = createShaderProgram(SHADER_PATHS[i], FRAGMENT_PATH);
+    }
+
 
     // render settings
     glEnable(GL_DEPTH_TEST);
@@ -283,8 +299,8 @@ int main() {
     float morphT = 0.0f;
     bool isPlaying = false;
     float animationSpeed = 0.5f;
-
     float lastFrame = 0.0f;
+    int currentShaderIndex = 0;
 
     while (!(glfwWindowShouldClose(window))) {
         float currentFrame = static_cast<float>(glfwGetTime());
@@ -312,35 +328,56 @@ int main() {
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-        ImGui::Begin("Morphing Controls");
+        ImGui::Begin("Controls");
         ImGui::Text("Number of vertices: %d", NUM_POINTS);
         ImGui::Text("FPS: %.1f", io.Framerate);
+
         ImGui::Separator();
 
-        // [Play Button Logic]
+        // [Play Animation]
         if (ImGui::Button("Play Animation")) {
             morphT = 0.0f;
             isPlaying = true;
         }
 
+        // [Reset]
+        if (ImGui::Button("Reset")) {
+            morphT = 0.0f;
+            isPlaying = false;
+        }
+
+        // [[s]-->     ]
         ImGui::SliderFloat("Speed", &animationSpeed, 0.1f, 2.0f);
         ImGui::Separator();
 
-        // [Slider Logic]
-        ImGui::Text("Morph Progress");
-        if (isPlaying) {
-            ImGui::BeginDisabled();
-        }
+        // [[t]-->     ]
+        ImGui::Text("Progress");
+        if (isPlaying) ImGui::BeginDisabled();
         ImGui::SliderFloat("t", &morphT, 0.0f, 1.0f);
-        if (isPlaying) {
-            ImGui::EndDisabled();
+        if (isPlaying) ImGui::EndDisabled();
+
+        // [OPT] sorting policies
+        ImGui::Text("Sorting Policies");
+        if (ImGui::Combo("Method", &currentSortIndex, SORT_NAMES, 3)) {
+            switch (currentSortIndex) {
+                case 0: rnd(); break;
+                case 1: sortBySpatial(); break;
+                case 2: sortByMortonCode(); break;
+            }
+            updateGPUData();
         }
+
+        ImGui::Separator();
+
+        ImGui::Text("Shader");
+        ImGui::Combo("Effect", &currentShaderIndex, SHADER_NAMES, NUM_SHADERS);
 
         ImGui::End();
 
 
         // --- Draw Scene
-        glUseProgram(shaderProgram);
+        unsigned int activeShader = shaderPrograms[currentShaderIndex];
+        glUseProgram(activeShader);
 
         // Matrices
         glm::mat4 model = glm::mat4(1.0f);
@@ -351,12 +388,12 @@ int main() {
         glm::mat4 projection = glm::perspective(glm::radians(45.0f), (float)SCR_WIDTH / (float)SCR_HEIGHT, 0.1f, 100.f);
 
         // Update Uniforms
-        unsigned int modelLoc = glGetUniformLocation(shaderProgram, "model");
-        unsigned int viewLoc  = glGetUniformLocation(shaderProgram, "view");
-        unsigned int projLoc  = glGetUniformLocation(shaderProgram, "projection");
-        unsigned int tLoc     = glGetUniformLocation(shaderProgram, "t");
-        unsigned int numPointsLoc = glGetUniformLocation(shaderProgram, "NUM_POINTS");
-        unsigned int piLoc    = glGetUniformLocation(shaderProgram, "pi");
+        unsigned int modelLoc = glGetUniformLocation(activeShader, "model");
+        unsigned int viewLoc  = glGetUniformLocation(activeShader, "view");
+        unsigned int projLoc  = glGetUniformLocation(activeShader, "projection");
+        unsigned int tLoc     = glGetUniformLocation(activeShader, "t");
+        unsigned int numPointsLoc = glGetUniformLocation(activeShader, "NUM_POINTS");
+        unsigned int piLoc    = glGetUniformLocation(activeShader, "pi");
 
         glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
         glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(view));
@@ -382,7 +419,9 @@ int main() {
     /* clean up */
     glDeleteVertexArrays(1, &VAO);
     glDeleteBuffers(2, VBO);
-    glDeleteProgram(shaderProgram);
+    for (int i = 0; i < NUM_SHADERS; i++) {
+        glDeleteProgram(shaderPrograms[i]);
+    }
 
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
