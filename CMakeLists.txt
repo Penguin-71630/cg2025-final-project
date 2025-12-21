@@ -65,7 +65,6 @@ target_include_directories(final-project PRIVATE
   ${CMAKE_SOURCE_DIR}/extern/glm
   ${CMAKE_SOURCE_DIR}/extern/glad/include
   ${CMAKE_SOURCE_DIR}/extern/imgui
-  ${CMAKE_SOURCE_DIR}/extern/glad/include
 )
 
 

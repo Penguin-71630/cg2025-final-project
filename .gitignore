@@ -2,6 +2,10 @@
 report.txt
 .macos-build-notes.md
 .cache
+*legacy*
+src/tests
+src/tests/*
+*.ini
 
 
 # Prerequisites
