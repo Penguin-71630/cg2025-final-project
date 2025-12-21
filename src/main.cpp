@@ -9,8 +9,11 @@
 #include "imgui_impl_opengl3.h"
 
 #include <iostream>
+#include <random>
 #include <vector>
 #include <string>
+#include <chrono>
+#include <random>
 
 #include "../include/flagMessage.hpp"
 #include "../include/MathConstant.hpp"
@@ -21,12 +24,18 @@
 #include <fstream>
 #include <sstream>
 
+namespace MC = MathConstants;
+
 
 
 /* CONSTANT */
 const unsigned int SCR_WIDTH = 1280;
 const unsigned int SCR_HEIGHT = 720;
-const int NUM_POINTS = 20000;  // number of particles
+const int GEN_POINTS = 5000;  // number of particles
+int NUM_POINTS;
+
+const glm::vec3 MIN_BOUND(-3.0f);
+const glm::vec3 MAX_BOUND(3.0f);
 
 const std::string VERTEX_PATH = "shaders/morph_explode.vert";
 const std::string FRAGMENT_PATH = "shaders/morph.frag";
@@ -80,6 +89,67 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
     glViewport(0, 0, width, height);
 }
 
+/* POINTS LOADER */
+void loadPoints(std::vector<glm::vec3>& points, const std::string filename) {
+    std::ifstream file(filename);
+    float x, y, z;
+    points.clear();
+    while (file >> x >> y >> z) {
+        points.push_back(glm::vec3(x, y, z));
+    }
+}
+
+struct Triangle {
+    glm::vec3 p1, p2, p3;
+    float centerY;
+};
+
+std::vector<Triangle> toTriangles(const std::vector<glm::vec3>& raw) {
+    std::vector<Triangle> tris;
+    for (size_t i = 0; i < raw.size(); i += 3) {
+        Triangle t;
+        t.p1 = raw[i];
+        t.p2 = raw[i+1];
+        t.p3 = raw[i+2];
+        t.centerY = (t.p1.y + t.p2.y + t.p3.y) / 3.0f; // 算重心
+        tris.push_back(t);
+    }
+    return tris;
+}
+
+std::vector<glm::vec3> toVec3(const std::vector<Triangle>& tris) {
+    std::vector<glm::vec3> raw;
+    for (const auto& t : tris) {
+        raw.push_back(t.p1);
+        raw.push_back(t.p2);
+        raw.push_back(t.p3);
+    }
+    return raw;
+}
+
+
+/* MORTON CODE */
+// Source: https://zhuanlan.zhihu.com/p/468542418
+uint32_t expand_bits(uint32_t v) {
+    v = (v * 0x00010001u) & 0xFF0000FFu;
+    v = (v * 0x00000101u) & 0x0F00F00Fu;
+    v = (v * 0x00000011u) & 0xC30C30C3u;
+    v = (v * 0x00000005u) & 0x49249249u;
+    return v;
+}
+
+uint32_t getMorton3D(float x, float y, float z) {
+    // map [min, max] to [0, 1023]
+    uint32_t ux = (uint32_t)(glm::clamp((x - MIN_BOUND.x) / (MAX_BOUND.x - MIN_BOUND.x), 0.0f, 1.0f) * 1023.0f);
+    uint32_t uy = (uint32_t)(glm::clamp((y - MIN_BOUND.y) / (MAX_BOUND.y - MIN_BOUND.y), 0.0f, 1.0f) * 1023.0f);
+    uint32_t uz = (uint32_t)(glm::clamp((z - MIN_BOUND.z) / (MAX_BOUND.z - MIN_BOUND.z), 0.0f, 1.0f) * 1023.0f);
+
+    uint32_t xx = expand_bits(ux);
+    uint32_t yy = expand_bits(uy);
+    uint32_t zz = expand_bits(uz);
+    return xx | (yy << 1) | (zz << 2);
+}
+
 
 int main() {
     /* GLFW */
@@ -116,11 +186,67 @@ int main() {
     /* =================================================================== */
 
     // data generation
-    Sphere sphere("MySphere", 1.0f);
-    Cube cube("Mycube", 1.5f);
+    Sphere sphere("MySphere", 1.0f, glm::vec3(-0.5f, -0.5f, -0.5f));
+    Cube cube("Mycube", 1.5f, glm::vec3(0.5f, 0.5f, 0.5f));
 
-    std::vector<glm::vec3> pointsA = sphere.getPoints(NUM_POINTS);
-    std::vector<glm::vec3> pointsB = cube.getPoints(NUM_POINTS);
+    std::vector<glm::vec3> pointsA = sphere.getPoints(GEN_POINTS);
+    std::vector<glm::vec3> pointsB = cube.getPoints(GEN_POINTS);
+
+    NUM_POINTS = (int)pointsA.size();
+
+    // decide the points order
+    auto rnd = [&]() {
+        static std::mt19937 rng(std::chrono::steady_clock::now().time_since_epoch().count());
+        std::shuffle(pointsA.begin(), pointsA.end(), rng);
+        std::shuffle(pointsB.begin(), pointsB.end(), rng);
+    };
+
+    auto sortBySpatial = [&]() {
+        auto sortRule = [&](const glm::vec3& a, const glm::vec3& b) {
+            return (abs(a.x - b.x) > MC::EPSILON ? a.x < b.x : 
+                        abs(a.y - b.y) > MC::EPSILON ? a.y < b.y : a.z < b.z);
+        };
+        std::sort(pointsA.begin(), pointsA.end(), sortRule);
+        std::sort(pointsB.begin(), pointsB.end(), sortRule);
+    };
+
+    auto sortByMortonCode = [&]() {
+        auto sortRule = [&](const glm::vec3& a, const glm::vec3& b) {
+            return getMorton3D(a.x, a.y, a.z) < getMorton3D(b.x, b.y, b.z);
+        };
+        std::sort(pointsA.begin(), pointsA.end(), sortRule);
+        std::sort(pointsB.begin(), pointsB.end(), sortRule);
+    };
+
+
+    //rnd();
+    sortBySpatial();
+    //sortByMortonCode();
+
+
+    /*
+    std::vector<glm::vec3> pointsA;
+    std::vector<glm::vec3> pointsB;
+
+    loadPoints(pointsA, "src/tests/mesh_A.txt");
+    loadPoints(pointsB, "src/tests/mesh_G.txt");
+
+    NUM_POINTS = (int)pointsA.size();
+
+    std::vector<Triangle> trisA = toTriangles(pointsA);
+    std::vector<Triangle> trisB = toTriangles(pointsB);
+
+    auto triSort = [](const Triangle& a, const Triangle& b) {
+        if (abs(a.centerY - b.centerY) < MC::EPSILON) return a.p1.x < b.p1.x;
+        return a.centerY < b.centerY;
+    };
+
+    std::sort(trisA.begin(), trisA.end(), triSort);
+    std::sort(trisB.begin(), trisB.end(), triSort);
+
+    pointsA = toVec3(trisA);
+    pointsB = toVec3(trisB);
+    */
 
 
     // OpenGL buffers setup
@@ -229,12 +355,15 @@ int main() {
         unsigned int viewLoc  = glGetUniformLocation(shaderProgram, "view");
         unsigned int projLoc  = glGetUniformLocation(shaderProgram, "projection");
         unsigned int tLoc     = glGetUniformLocation(shaderProgram, "t");
+        unsigned int numPointsLoc = glGetUniformLocation(shaderProgram, "NUM_POINTS");
+        unsigned int piLoc    = glGetUniformLocation(shaderProgram, "pi");
 
         glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
         glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(projLoc, 1, GL_FALSE, glm::value_ptr(projection));
-        glUniform1f(tLoc, morphT); // 傳入當前的 t
-
+        glUniform1f(tLoc, morphT);
+        glUniform1i(numPointsLoc, NUM_POINTS);
+        glUniform1f(piLoc, MC::PI);
 
         // Draw Points
         glBindVertexArray(VAO);

@@ -1,5 +1,5 @@
 #pragma once
-#include "../Shape.hpp"
+#include "Shape.hpp"
 
 class Sphere : public Shape {
 public:
