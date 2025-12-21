@@ -17,8 +17,8 @@
 
 #include "../include/flagMessage.hpp"
 #include "../include/MathConstant.hpp"
-#include "../include/shape_data/shapes_3d/Sphere.hpp"
-#include "../include/shape_data/shapes_3d/Cube.hpp"
+#include "../include/Sphere.hpp"
+#include "../include/Cube.hpp"
 
 
 #include <fstream>
