@@ -14,11 +14,15 @@ BIN_DIR = bin
 EXEC_NAME = final-project
 TARGET_EXEC = $(BIN_DIR)/$(EXEC_NAME)
 
-.PHONY: all build run clean
+.PHONY: all build run clean 2D 3D
 
 
 
 all: run
+
+2D:
+	@echo "$(GRAY)[INFO] Running 2D morphing...$(RESET)"
+	@python3 src/morph2d.py
 
 build:
 	@mkdir -p $(BUILD_DIR)
@@ -28,7 +32,7 @@ build:
 	@cmake --build $(BUILD_DIR) --config Debug
 	@echo "$(GREEN)[INFO] Debug build complete!$(RESET)"
 
-run: build
+3D run: build
 	@echo "$(GRAY)[INFO] Running...$(RESET)"
 	@./$(TARGET_EXEC)
 

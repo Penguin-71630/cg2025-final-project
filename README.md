@@ -1,22 +1,47 @@
 # NYCU CG2025 Final Project
 
+
+
 ## Dependencies
 
-- [glfw](https://github.com/glfw/glfw)
-- [glad](https://github.com/Dav1dde/glad)
-- [glm](https://github.com/g-truc/glm)
+### 2D Morphing
+
+- Python 3.x
+- numpy
+- matplotlib
+- scipy
+- scikit-image
+
+
+### 3D Morphing
+
+- [glfw](https://github.com/glfw/glfw) - Windowing and input handling
+- [glad](https://github.com/Dav1dde/glad) - OpenGL loader
+- [glm](https://github.com/g-truc/glm) - Mathematics library
+- [imgui](https://github.com/ocornut/imgui) - GUI library
+
+**Build Requirements:**
+- CMake 3.16 or later
+- C++17 compatible compiler (GCC 7+, Clang 5+, MSVC 2017+, or MinGW-w64)
+- OpenGL 3.3+ drivers
+
+**Note:** The provided Makefile is designed for Unix-like systems (Linux/macOS). Windows users should use CMake directly or CMake GUI for project configuration and building.
 
 
 
-## Build instruction
+## How to run
 
-
-Build and run
-```bash=
-make
+Run 2D morphing:
+```bash
+make 2D
 ```
 
-Build only
+Run 3D morphing:
+```bash
+make 3D
+```
+
+Build only (3D)
 ```bash=
 make build
 ```
